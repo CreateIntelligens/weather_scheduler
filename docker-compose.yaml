@@ -66,18 +66,12 @@ services:
       - weather-backend
 
   # --- Frontend Services ---
+  # 以 node:24 建置、nginx 提供靜態檔（不再用 vite dev server 上線）；/api 由 nginx.conf 轉給 weather-backend
   weather-app:
     build: .
     restart: always
     ports:
-      - "5175:5175"
-    volumes:
-      - .:/app
-      - /app/node_modules
-    env_file:
-      - .env
-    # Linux/Mac 上可能需要這個來避免權限問題，Windows 上通常不需要，但保留無妨
-    user: "node"
+      - "5175:80"
     depends_on:
       - weather-backend
 

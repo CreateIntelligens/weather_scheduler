@@ -1,22 +1,12 @@
-FROM node:18-alpine
+FROM node:24-alpine AS build
 
 WORKDIR /app
+COPY package.json package-lock.json ./
+RUN npm ci
+COPY . .
+RUN npx vite build
 
-# Set permissions for /app directory
-RUN chown -R node:node /app
-
-# Switch to non-root user 'node'
-USER node
-
-# Copy package.json with correct ownership and install dependencies
-COPY --chown=node:node package.json .
-RUN npm install
-
-# Copy the rest of the application files with correct ownership
-COPY --chown=node:node . .
-
-# Expose Vite default port
-EXPOSE 5175
-
-# Start development server
-CMD ["npm", "run", "dev", "--", "--host"]
+FROM nginx:1.31.9-alpine
+RUN apk upgrade --no-cache
+COPY nginx.conf /etc/nginx/conf.d/default.conf
+COPY --from=build /app/dist /usr/share/nginx/html
