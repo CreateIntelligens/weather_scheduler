@@ -1,5 +1,6 @@
 import os
 import hmac
+import hashlib
 import json
 import time
 import asyncio
@@ -55,13 +56,37 @@ ADMIN_TOKEN = os.getenv("ADMIN_TOKEN", "")
 # 呼叫 VRM TTS（new_agent）時使用的 token
 TTS_API_TOKEN = os.getenv("TTS_API_TOKEN", "")
 
+# 瀏覽器以 ADMIN_TOKEN 換取 1 小時有效的 session（以 ADMIN_TOKEN 簽章）；scheduler 仍直接帶 X-Admin-Token
+SESSION_TTL = 3600
+
+def _session_sig(exp: int) -> str:
+    return hmac.new(ADMIN_TOKEN.encode(), f"session:{exp}".encode(), hashlib.sha256).hexdigest()
+
+def is_authorized(request: Request) -> bool:
+    if not ADMIN_TOKEN:
+        return False
+    token = request.headers.get("x-admin-token", "")
+    if token and hmac.compare_digest(token.encode(), ADMIN_TOKEN.encode()):
+        return True
+    exp, _, sig = request.headers.get("x-session", "").partition(".")
+    return exp.isdigit() and int(exp) > time.time() and hmac.compare_digest(sig, _session_sig(int(exp)))
+
 @app.middleware("http")
 async def require_admin_token(request: Request, call_next):
-    if request.url.path.startswith("/api/") and request.method not in ("GET", "HEAD", "OPTIONS"):
-        token = request.headers.get("x-admin-token", "")
-        if not ADMIN_TOKEN or not hmac.compare_digest(token.encode(), ADMIN_TOKEN.encode()):
+    path = request.url.path
+    if path.startswith("/api/") and request.method not in ("GET", "HEAD", "OPTIONS") and path != "/api/auth/login":
+        if not is_authorized(request):
             return JSONResponse({"detail": "Unauthorized"}, status_code=401)
     return await call_next(request)
+
+@app.post("/api/auth/login")
+def auth_login(data: dict):
+    """以 ADMIN_TOKEN 換取 1 小時有效的 session"""
+    token = str(data.get("token", ""))
+    if not ADMIN_TOKEN or not hmac.compare_digest(token.encode(), ADMIN_TOKEN.encode()):
+        raise HTTPException(status_code=401, detail="Token 錯誤")
+    exp = int(time.time()) + SESSION_TTL
+    return {"session": f"{exp}.{_session_sig(exp)}", "expires_at": exp}
 
 app.add_middleware(
     CORSMiddleware,
