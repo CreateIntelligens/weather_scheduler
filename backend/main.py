@@ -1,9 +1,11 @@
 import os
+import hmac
 import json
 import time
 import asyncio
 import httpx
-from fastapi import FastAPI, HTTPException, Depends
+from fastapi import FastAPI, HTTPException, Depends, Request
+from fastapi.responses import JSONResponse
 from fastapi.middleware.cors import CORSMiddleware
 from typing import List, Optional
 from pydantic import BaseModel
@@ -46,12 +48,25 @@ ensure_warning_columns()
 
 load_dotenv()
 
-app = FastAPI()
+app = FastAPI(docs_url=None, redoc_url=None, openapi_url=None)
+
+# 會觸發 AI 生成/語音播報的寫入端點需帶 X-Admin-Token（未設定則一律拒絕）
+ADMIN_TOKEN = os.getenv("ADMIN_TOKEN", "")
+# 呼叫 VRM TTS（new_agent）時使用的 token
+TTS_API_TOKEN = os.getenv("TTS_API_TOKEN", "")
+
+@app.middleware("http")
+async def require_admin_token(request: Request, call_next):
+    if request.url.path.startswith("/api/") and request.method not in ("GET", "HEAD", "OPTIONS"):
+        token = request.headers.get("x-admin-token", "")
+        if not ADMIN_TOKEN or not hmac.compare_digest(token.encode(), ADMIN_TOKEN.encode()):
+            return JSONResponse({"detail": "Unauthorized"}, status_code=401)
+    return await call_next(request)
 
 app.add_middleware(
     CORSMiddleware,
     allow_origins=["*"],
-    allow_credentials=True,
+    allow_credentials=False,
     allow_methods=["*"],
     allow_headers=["*"],
 )
@@ -267,7 +282,7 @@ async def send_to_tts_api(text: str):
     try:
         payload = {"engine": TTS_ENGINE, "text": text}
         async with httpx.AsyncClient(timeout=30.0) as client:
-            resp = await client.post(TTS_API_URL, json=payload)
+            resp = await client.post(TTS_API_URL, json=payload, headers={"X-Admin-Token": TTS_API_TOKEN})
             if resp.status_code == 200:
                 print("TTS API Sent SUCCESS!")
             else:

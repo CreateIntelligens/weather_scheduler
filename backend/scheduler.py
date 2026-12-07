@@ -15,6 +15,8 @@ CHECK_WARNINGS_URL = f"{BACKEND_BASE_URL}/api/cron/check-warnings"
 CHECK_EARTHQUAKES_URL = f"{BACKEND_BASE_URL}/api/cron/check-earthquakes"
 
 TTS_API_URL = os.getenv("TTS_API_URL", "http://127.0.0.1:5456/api/stream-speak")
+TTS_HEADERS = {"X-Admin-Token": os.getenv("TTS_API_TOKEN", "")}
+BACKEND_HEADERS = {"X-Admin-Token": os.getenv("ADMIN_TOKEN", "")}
 TTS_ENGINE = os.getenv("TTS_ENGINE", "indextts")
 APP_TIMEZONE = os.getenv("APP_TIMEZONE", "Asia/Taipei")
 APP_TZ = ZoneInfo(APP_TIMEZONE)
@@ -28,7 +30,7 @@ def send_to_tts_api(text):
     try:
         payload = {"engine": TTS_ENGINE, "text": text}
         with httpx.Client(timeout=30.0) as client:
-            resp = client.post(TTS_API_URL, json=payload)
+            resp = client.post(TTS_API_URL, json=payload, headers=TTS_HEADERS)
             if resp.status_code == 200:
                 print(f"[{now_local()}] TTS API Sent SUCCESS!")
             else:
@@ -60,7 +62,7 @@ def job_check_warnings():
     try:
         with httpx.Client(timeout=60.0) as client:
             # 使用 POST 觸發後端的檢查邏輯
-            resp = client.post(CHECK_WARNINGS_URL)
+            resp = client.post(CHECK_WARNINGS_URL, headers=BACKEND_HEADERS)
             if resp.status_code == 200:
                 result = resp.json()
                 count = result.get("new_warnings_processed", 0)
@@ -75,7 +77,7 @@ def job_check_earthquakes():
     print(f"[{now_local()}] [Job] Checking for earthquakes...")
     try:
         with httpx.Client(timeout=60.0) as client:
-            resp = client.post(CHECK_EARTHQUAKES_URL)
+            resp = client.post(CHECK_EARTHQUAKES_URL, headers=BACKEND_HEADERS)
             if resp.status_code == 200:
                 result = resp.json()
                 count = result.get("new_earthquakes_processed", 0)
